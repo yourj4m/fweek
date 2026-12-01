@@ -132,6 +132,7 @@ class SyncService extends ChangeNotifier {
     DateTime Function()? clock,
     this.interval = const Duration(minutes: 5),
     this.afterEdit = const Duration(seconds: 8),
+    this.keyringRetry = const Duration(minutes: 1),
     GoogleClient? google,
     GoogleEndpoints? googleEndpoints,
     Future<void> Function(String refreshToken)? revokeGoogleAccess,
@@ -160,6 +161,10 @@ class SyncService extends ChangeNotifier {
 
   /// How long after a local edit to sync, so a burst of typing is one upload.
   final Duration afterEdit;
+
+  /// How often to try the keyring again when it could not be reached on
+  /// start (its service not running yet, or gone for a while).
+  final Duration keyringRetry;
 
   static const _configKey = 'sync.config';
   static const _targetKey = 'sync.target';
@@ -254,6 +259,10 @@ class SyncService extends ChangeNotifier {
   SyncStorage? _storage;
   Timer? _periodic;
   Timer? _debounce;
+
+  /// Tries the keyring again while it could not be reached ([load]).
+  Timer? _keyringTimer;
+  Future<void>? _reloading;
   Future<void>? _running;
   int _seenRevision = -1;
   bool _paused = false;
@@ -277,12 +286,16 @@ class SyncService extends ChangeNotifier {
     try {
       password = await secrets.read(_secretKey(config));
     } on Object catch (error) {
+      debugPrint('Could not read the keyring: $error');
       _config = config;
-      _fail(config.isGoogle
-          ? 'Could not read fweek\'s access to Google from the keyring: $error'
-          : 'Could not read the password from the keyring: $error');
+      _fail(_keyringUnreachable(config));
+      // The keyring's service may start later, or come back after it went
+      // away: keep trying, and syncing starts as soon as it answers.
+      _keyringTimer ??= Timer.periodic(keyringRetry, (_) => unawaited(_reload()));
       return;
     }
+    _keyringTimer?.cancel();
+    _keyringTimer = null;
     if (password == null) {
       _config = config;
       _fail(config.isGoogle
@@ -299,6 +312,21 @@ class SyncService extends ChangeNotifier {
     }
     unawaited(syncNow());
   }
+
+  /// What the settings say while the keyring cannot be reached.
+  static String _keyringUnreachable(SyncConfig config) {
+    final what = config.isGoogle ? 'fweek\'s access to Google' : 'your password';
+    final where = Platform.isWindows
+        ? 'Windows\' credential store'
+        : Platform.isAndroid
+            ? 'Android\'s keystore'
+            : 'the system\'s password store (KWallet on KDE, GNOME Keyring on GNOME)';
+    return 'fweek could not reach $where, where $what is kept. It tries again every '
+        'minute, and at once when you sync.';
+  }
+
+  /// [load] again, once at a time, while the keyring could not be reached.
+  Future<void> _reload() => _reloading ??= load().whenComplete(() => _reloading = null);
 
   static Object? _tryDecode(String raw) {
     try {
@@ -332,6 +360,8 @@ class SyncService extends ChangeNotifier {
   }
 
   void _stop() {
+    _keyringTimer?.cancel();
+    _keyringTimer = null;
     store.removeListener(_onStoreChanged);
     _periodic?.cancel();
     _debounce?.cancel();
@@ -553,7 +583,11 @@ class SyncService extends ChangeNotifier {
   /// Syncs now. Calls made while a sync is running join that run.
   Future<void> syncNow() {
     final engine = _engine;
-    if (engine == null) return Future.value();
+    if (engine == null) {
+      // Waiting for the keyring: asking to sync tries it at once.
+      if (_keyringTimer == null) return Future.value();
+      return _reload().then((_) => _running ?? Future<void>.value());
+    }
     return _running ??= _run(engine).whenComplete(() => _running = null);
   }
 

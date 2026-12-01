@@ -322,7 +322,50 @@ void main() {
     secrets.failure = StateError('keyring locked');
     final locked = newService(store);
     await locked.load();
-    expect(locked.message, contains('keyring'));
+    expect(locked.message, contains('password store'));
+    secrets.failure = null;
+  });
+
+  serviceTest('a keyring that cannot be reached on start is tried again, and syncing starts',
+      (tester) async {
+    final store = newStore();
+    await connect(newService(store));
+    final other = newStore()..addTask(DaySlot(monday), 'waiting on the server');
+    await SyncEngine(other, servers.values.single, folder: 'fweek').sync();
+
+    // The system's password store is not running when the app starts.
+    secrets.failure = StateError('secret_service_get_sync: The name is not activatable');
+    final service = newService(store);
+    await service.load();
+    expect(service.state, SyncState.error);
+    expect(service.message, contains('tries again every minute'));
+    expect(service.configured, isTrue, reason: 'the connection is kept');
+    await tester.pump(const Duration(minutes: 1));
+    expect(service.state, SyncState.error, reason: 'still unreachable');
+
+    // It starts again: within a minute fweek syncs by itself.
+    secrets.failure = null;
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pump();
+    expect(service.state, SyncState.idle);
+    expect(service.message, isNull);
+    expect(titles(store.tasksOn(monday)), ['waiting on the server']);
+  });
+
+  serviceTest('while the keyring cannot be reached, Sync now tries it at once', (tester) async {
+    final store = newStore();
+    await connect(newService(store));
+    secrets.failure = StateError('keyring locked');
+    final service = newService(store);
+    await service.load();
+    expect(service.state, SyncState.error);
+    await service.syncNow();
+    expect(service.state, SyncState.error, reason: 'still unreachable');
+
+    secrets.failure = null;
+    await service.syncNow();
+    expect(service.state, SyncState.idle);
+    expect(service.lastSync, isNotNull);
   });
 
   serviceTest('disconnect forgets the connection but keeps the data', (tester) async {
