@@ -337,4 +337,106 @@ void main() {
       throwsA(isA<SyncException>().having((e) => e.failure, 'failure', SyncFailure.exists)),
     );
   });
+
+  // One device moves unfinished tasks to today before it has heard that
+  // another device ticked them off, or answered for them.
+  group('the daily move and what another device did meanwhile', () {
+    late MemoryStorage storage;
+    late PlannerStore desk, phone;
+    late SyncEngine syncDesk, syncPhone;
+    late String id;
+
+    setUp(() async {
+      storage = MemoryStorage();
+      desk = newStore();
+      phone = newStore();
+      syncDesk = SyncEngine(desk, storage, folder: 'p');
+      syncPhone = SyncEngine(phone, storage, folder: 'p');
+      phone.addTask(DaySlot(monday), 'First');
+      id = phone.addTask(DaySlot(monday), 'Raclette')!;
+      await syncPhone.sync();
+      await syncDesk.sync();
+    });
+
+    /// The desktop moves what it believes unfinished, then both sync.
+    Future<void> deskMovesThenSync() async {
+      desk.setSetting(Settings.rollover, true);
+      expect(desk.rollOver(), 2);
+      expect(desk.task(id)!.date, today);
+      await syncDesk.sync();
+      await syncPhone.sync();
+      await syncDesk.sync();
+    }
+
+    void expectBackOnItsDay(String position) {
+      for (final store in [desk, phone]) {
+        final task = store.task(id)!;
+        expect(
+          (task.date, task.position, task.done, task.rolledFrom),
+          (monday, position, true, null),
+        );
+        expect(titles(store.tasksOn(today)), isNot(contains('Raclette')));
+      }
+      expect(snapshot(desk), snapshot(phone));
+    }
+
+    test('a task ticked off before the move goes back where it was', () async {
+      final position = phone.task(id)!.position;
+      phone.setDone(id, true);
+      await syncPhone.sync();
+      await deskMovesThenSync();
+      expectBackOnItsDay(position);
+    });
+
+    test('so does one ticked off on its day after the move, unaware of it', () async {
+      final position = phone.task(id)!.position;
+      desk.setSetting(Settings.rollover, true);
+      desk.rollOver();
+      await Future<void>.delayed(const Duration(milliseconds: 3));
+      phone.setDone(id, true);
+      await syncDesk.sync();
+      await syncPhone.sync();
+      await syncDesk.sync();
+      expectBackOnItsDay(position);
+    });
+
+    test('and one answered "done where it was" on the other device', () async {
+      phone.setSetting(Settings.rollover, true);
+      phone.rollOver();
+      final position = phone.task(id)!.rolledPosition!;
+      phone.doneWhereItWas(id);
+      await syncPhone.sync();
+      await deskMovesThenSync();
+      expectBackOnItsDay(position);
+    });
+
+    test('one ticked off where the move put it stays there', () async {
+      await deskMovesThenSync();
+      phone.setDone(id, true);
+      await syncPhone.sync();
+      await syncDesk.sync();
+      for (final store in [desk, phone]) {
+        final task = store.task(id)!;
+        expect((task.date, task.done, task.rolledFrom), (today, true, null));
+      }
+    });
+
+    test('a planner that holds such a task puts it back when opened', () {
+      final db = desk.db;
+      final position = desk.task(id)!.position;
+      // As the change log left it, without the store having seen it.
+      db.apply(db.stamp('tasks', id, {
+        'date': today.iso,
+        'position': '0',
+        'rolled_from': monday.iso,
+        'rolled_pos': position,
+        'done': true,
+      }));
+      final task = PlannerStore(db, today: () => today).task(id)!;
+      expect(
+        (task.date, task.position, task.done, task.rolledFrom),
+        (monday, position, true, null),
+      );
+    });
+  });
 }

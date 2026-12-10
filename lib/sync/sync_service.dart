@@ -580,6 +580,10 @@ class SyncService extends ChangeNotifier {
     unawaited(syncNow());
   }
 
+  /// The sync in progress, or one starting, if any; completes when it is
+  /// over, whether it went through or not.
+  Future<void> get current => _running ?? _reloading ?? Future.value();
+
   /// Syncs now. Calls made while a sync is running join that run.
   Future<void> syncNow() {
     final engine = _engine;

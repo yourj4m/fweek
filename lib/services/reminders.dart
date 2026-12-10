@@ -61,12 +61,32 @@ class ReminderService {
   Timer? _timer;
   int _seenRevision = -1;
 
+  /// While set, the daily move waits: a sync is bringing what other devices
+  /// did meanwhile, such as tasks ticked off there ([holdRollover]).
+  Future<void>? _rolloverHeld;
+
+  /// Lets the daily move wait until [sync] is over, or at most [limit]:
+  /// moving tasks that another device has already ticked off, moved or
+  /// answered for would undo that.
+  void holdRollover(Future<void> sync, {Duration limit = const Duration(seconds: 30)}) {
+    late final Future<void> held;
+    held = _rolloverHeld = sync.timeout(limit).catchError((_) {}).whenComplete(() {
+      if (_rolloverHeld != held) return;
+      _rolloverHeld = null;
+      if (_started) check();
+    });
+  }
+
+  bool _started = false;
+
   void start() {
+    _started = true;
     store.addListener(_onStoreChanged);
     check();
   }
 
   void dispose() {
+    _started = false;
     store.removeListener(_onStoreChanged);
     _timer?.cancel();
   }
@@ -164,7 +184,7 @@ class ReminderService {
   void check() {
     _timer?.cancel();
     final now = _clock();
-    store.rollOver();
+    if (_rolloverHeld == null) store.rollOver();
     _seenRevision = store.revision;
 
     if (schedule != null) {

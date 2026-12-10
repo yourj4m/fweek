@@ -134,7 +134,10 @@ class _FweekAppState extends State<FweekApp> {
       events: () => _calendars.eventsWithReminders,
     );
     widget.store.addListener(_onStore);
-    _sync.load();
+    final loaded = _sync.load();
+    // The daily move waits for the first sync: another device may have
+    // ticked off, moved or answered for what it would move.
+    if (live) _reminders.holdRollover(loaded.then((_) => _sync.current));
     // Saved events first, so the week is complete at once; then the news.
     _calendarsLoaded = _calendars.load().then((_) {
       if (!mounted) return;
@@ -155,8 +158,9 @@ class _FweekAppState extends State<FweekApp> {
       // catch up when it returns and push pending edits when it leaves.
       _lifecycle = AppLifecycleListener(
         onResume: () {
-          _reminders.check();
           _sync.resumed();
+          _reminders.holdRollover(_sync.current);
+          _reminders.check();
           _calendars.resumed();
         },
         onHide: () {

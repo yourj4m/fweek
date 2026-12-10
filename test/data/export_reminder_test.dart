@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -130,6 +131,30 @@ void main() {
     setUp(() {
       fired = [];
       clock = DateTime(2026, 11, 13, 8, 0);
+    });
+
+    test('the daily move waits for the sync it is held for', () async {
+      final store = newStore()..setSetting(Settings.rollover, true);
+      final id = store.addTask(DaySlot(today.addDays(-1)), 'Left over')!;
+      final sync = Completer<void>();
+      service(store)
+        ..holdRollover(sync.future)
+        ..start();
+      expect(store.task(id)!.date, today.addDays(-1));
+      sync.complete();
+      await pumpEventQueue();
+      expect(store.task(id)!.date, today);
+    });
+
+    test('but not for longer than its limit', () async {
+      final store = newStore()..setSetting(Settings.rollover, true);
+      final id = store.addTask(DaySlot(today.addDays(-1)), 'Left over')!;
+      service(store)
+        ..holdRollover(Completer<void>().future, limit: const Duration(milliseconds: 5))
+        ..start();
+      expect(store.task(id)!.date, today.addDays(-1));
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      expect(store.task(id)!.date, today);
     });
 
     test('fires when due, and only once', () {

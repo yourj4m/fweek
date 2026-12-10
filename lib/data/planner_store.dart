@@ -106,6 +106,7 @@ class PlannerStore extends ChangeNotifier {
       : _today = today ?? Day.today,
         _now = now ?? (() => DateTime.now().millisecondsSinceEpoch) {
     _load();
+    _settleMoved(_tasks.keys.toList());
   }
 
   final PlannerDatabase db;
@@ -228,6 +229,10 @@ class PlannerStore extends ChangeNotifier {
     }
     _revision++;
     notifyListeners();
+    _settleMoved([
+      for (final (table, id) in touched)
+        if (table == 'tasks') id,
+    ]);
   }
 
   void _ensureDefaultList() {
@@ -1459,6 +1464,26 @@ class PlannerStore extends ChangeNotifier {
       'rolled_from': null,
       'rolled_pos': null,
     });
+  }
+
+  /// Puts back where it came from a task that is ticked off and still
+  /// marked as moved by the daily move. Ticking a moved task where the move
+  /// put it clears that mark ([setDone]), so the tick was given by a device
+  /// that had not heard of the move: it was done where it stood, the same
+  /// answer as [doneWhereItWas]. This happens when one device moves a task
+  /// before it has received the tick another device gave it.
+  void _settleMoved(Iterable<String> ids) {
+    final changes = <Change>[
+      for (final id in ids)
+        if (_tasks[id] case final t? when t.done && t.rolledFrom != null)
+          ...db.stamp('tasks', id, {
+            'date': t.rolledFrom!.iso,
+            'position': t.rolledPosition ?? t.position,
+            'rolled_from': null,
+            'rolled_pos': null,
+          }),
+    ];
+    if (changes.isNotEmpty) refresh(db.apply(changes));
   }
 
   /// For such a task: it is still to be done. It stays where the move put
