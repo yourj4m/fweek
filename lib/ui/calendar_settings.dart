@@ -208,8 +208,8 @@ class _CalendarSettingsState extends State<CalendarSettings> {
                                 if (calendar.events != null)
                                   calendar.contacts == null
                                       ? '${calendar.events} events'
-                                      : '${calendar.events} dates from '
-                                          '${calendar.contacts!.file}',
+                                      : '${calendar.events} dates '
+                                          '${_birthdaysFrom(calendar.contacts!)}',
                                 if (calendar.fetched != null)
                                   'read ${_ago(calendar.fetched!, now)}',
                               ].join(' · '),
@@ -268,7 +268,7 @@ class _CalendarSettingsState extends State<CalendarSettings> {
           Text(
             'Known from another device. To show one here too, add its '
             'address below'
-            '${elsewhere.any((row) => row.id == CalendarService.birthdaysKey) ? '; for the birthdays, read your contacts file on this device as well' : ''}.',
+            '${elsewhere.any((row) => row.id == CalendarService.birthdaysKey) ? '. The birthdays come by themselves once the device that read them has this version of fweek; or read your contacts file here' : ''}.',
             style: muted,
           ),
           for (final row in elsewhere)
@@ -375,9 +375,9 @@ class _CalendarSettingsState extends State<CalendarSettings> {
           'The birthdays are in your contacts, though: export them '
           '(contacts.google.com → Export, as vCard or as Google CSV) and '
           'read that file here. The birthdays and other dates in it become '
-          'a calendar of their own, kept on this device only; nothing of '
-          'the file is synced or sent anywhere. Read it again when your '
-          'contacts have changed'
+          'a calendar of their own, which syncs to your other devices like '
+          'your tasks: each contact\'s name and dates, nothing else of the '
+          'file. Read it again, on any of them, when your contacts have changed'
           '${isMobile ? '.' : ', or save the new export over the old one: the sync button picks it up. You can also drop the file on the window.'}',
           style: muted,
         ),
@@ -466,6 +466,10 @@ String birthdaysRead(CalendarService calendars) {
   final calendar = calendars.birthdays;
   if (calendar == null) return 'No birthdays read';
   final count = calendar.events ?? 0;
-  return '${calendar.name}: $count ${count == 1 ? 'date' : 'dates'} from '
-      '${calendar.contacts?.file ?? 'the file'}';
+  return '${calendar.name}: $count ${count == 1 ? 'date' : 'dates'} '
+      '${_birthdaysFrom(calendar.contacts ?? ContactsSource.elsewhere)}';
 }
+
+/// Where the birthdays come from: a file read here, or another device.
+String _birthdaysFrom(ContactsSource source) =>
+    source.file.isEmpty ? 'from another device' : 'from ${source.file}';

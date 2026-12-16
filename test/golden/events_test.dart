@@ -353,7 +353,10 @@ void main() {
           ('green', 'Room 2', 'Bring the slides'));
       expect(seminar.reminder, DateTime(2026, 11, 13, 9));
       // Next week too.
-      expect([for (final t in store.tasksOn(today.addDays(7))) t.title], ['Seminar']);
+      // Made without a time: it stands in the all-day row each week.
+      final next = today.addDays(7);
+      expect([for (final t in store.spansBetween(next, next)) t.title], ['Seminar']);
+      expect(store.tasksOn(next), isEmpty);
     });
 
     desktopTest('a reminder set before the day is changed moves along with it', (tester) async {

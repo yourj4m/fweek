@@ -90,6 +90,7 @@ abstract final class Export {
             if (c.hidden) 'hidden': true,
             'position': c.position,
             if (c.ids != null) 'ids': c.ids,
+            if (c.feed case final feed? when feed.isNotEmpty) 'feed': feed,
           },
       ],
       'events': [
@@ -198,6 +199,7 @@ abstract final class Export {
           'hidden': c['hidden'] == true,
           'position': c['position'] ?? '',
           'ids': c['ids'],
+          if (c['feed'] is String) 'feed': c['feed'],
           'deleted': false,
         }));
       }

@@ -21,7 +21,11 @@ import 'identity.dart';
 class ContactsSource {
   const ContactsSource({required this.file, this.path});
 
-  /// The file's name, to say where the dates come from.
+  /// Dates read on another device, which sent them with the planner.
+  static const elsewhere = ContactsSource(file: '');
+
+  /// The file's name, to say where the dates come from; empty when they
+  /// came from another device ([elsewhere]).
   final String file;
 
   /// Where the file is, when it can be read again from there (a desktop);
@@ -127,10 +131,12 @@ class RangeEvents {
 
   static const empty = RangeEvents({}, [], 0);
 
-  /// Events within one day, on the day they are shown, in display order.
+  /// Timed events within one day, on the day they are shown, in display
+  /// order.
   final Map<Day, List<Task>> byDay;
 
-  /// Events over several days that touch the range, each once: by first
+  /// Events of the all-day row (over several days, or without a time)
+  /// that touch the range, each once: by first
   /// day, longer ones first.
   final List<Task> spans;
 
@@ -139,9 +145,12 @@ class RangeEvents {
 
   List<Task> on(Day day) => byDay[day] ?? const [];
 
-  /// The several-day events that cover [day].
+  /// The events of the all-day row that cover [day].
   Iterable<Task> spansOn(Day day) =>
       spans.where((t) => t.date! <= day && t.lastDay! >= day);
+
+  /// Everything shown on [day]: the all-day row, then the day's list.
+  List<Task> allOn(Day day) => [...spansOn(day), ...on(day)];
 
   /// This with the planner's [own] items over several days among the
   /// calendars' (see `PlannerStore.spansBetween`), in one order.
@@ -333,6 +342,10 @@ class CalendarService extends ChangeNotifier {
   int _seenOverlay = -1;
   bool _hidden = false;
   bool _loaded = false;
+
+  /// [load] has put back what this device had: from now on what arrives
+  /// from other devices can be compared with it.
+  bool _ready = false;
   bool _disposed = false;
 
   /// Subscribed calendars in the order the user gave them.
@@ -399,6 +412,9 @@ class CalendarService extends ChangeNotifier {
     for (final subscription in _subscriptions) {
       if (subscription.key.isEmpty) continue;
       final row = store.calendarRow(subscription.key);
+      // The birthdays are one calendar for all devices: removed on one, they
+      // go everywhere ([_followSharedBirthdays]).
+      if (row != null && row.deleted && subscription.key == birthdaysKey) continue;
       if (row == null || row.deleted) {
         // Removed on another device, but still wanted on this one.
         store.setCalendar(
@@ -429,6 +445,7 @@ class CalendarService extends ChangeNotifier {
     _seenOverlay = store.overlayRevision;
     // Name and colour are kept on the device too, for a start without them.
     if (changed) _save();
+    _followSharedBirthdays();
   }
 
   /// Restores the subscriptions with the events last downloaded. It does not
@@ -437,6 +454,13 @@ class CalendarService extends ChangeNotifier {
   Future<void> load() async {
     if (_loaded) return;
     _loaded = true;
+    await _restore();
+    if (_disposed) return;
+    _ready = true;
+    _followSharedBirthdays();
+  }
+
+  Future<void> _restore() async {
     final raw = db.meta(_metaKey);
     if (raw == null) return;
     Object? decoded;
@@ -469,6 +493,7 @@ class CalendarService extends ChangeNotifier {
       }
       final text = await cache.read(subscription.id);
       if (text == null) continue;
+      if (subscription.contacts != null) _birthdaysText = text;
       try {
         final feed = await _parse(text);
         _feeds[subscription.id] = feed;
@@ -594,9 +619,8 @@ class CalendarService extends ChangeNotifier {
   // -------------------------------------------------------------- birthdays
 
   /// Names the calendar of contacts' dates in synced data: the same on
-  /// every device, so that its name, colour and visibility, and what the
-  /// user changes about single dates, are shared. The dates themselves stay
-  /// on the device that read them.
+  /// every device, so that its dates, its name, colour and visibility, and
+  /// what the user changes about single dates, are shared.
   static final birthdaysKey = calendarKey(Uri.parse('contacts:birthdays'));
 
   /// The calendar made from a contacts file, if there is one.
@@ -607,15 +631,23 @@ class CalendarService extends ChangeNotifier {
     return null;
   }
 
+  /// What the Birthdays calendar holds on this device, as iCalendar text,
+  /// to tell whether what another device sends is new.
+  String? _birthdaysText;
+
+  /// Text from another device that is being taken in.
+  String? _arriving;
+
   /// Makes the Birthdays calendar from the contacts file with the contents
   /// [text], or fills the one there is anew: the birthdays and other yearly
   /// dates of the contacts in it, as events that come round each year.
   /// Returns null on success, otherwise a message for the user; nothing
   /// changes unless the file holds such dates.
   ///
-  /// Nothing of the file leaves this device. With [path] (a desktop) the
-  /// file is read again from there whenever the calendars are, so that an
-  /// export saved over the old one is picked up.
+  /// The calendar goes to the user's other devices with the planner: each
+  /// contact's name and dates, nothing else of the file. With [path] (a
+  /// desktop) the file is read again from there whenever the calendars
+  /// are, so that an export saved over the old one is picked up.
   Future<String?> setBirthdays({
     required String text,
     required String file,
@@ -632,8 +664,19 @@ class CalendarService extends ChangeNotifier {
           ? '$file holds no contacts.'
           : 'None of the ${contacts.contacts} contacts in $file has a birthday.';
     }
-    final ics = birthdaysCalendar(contacts.dates);
+    await _fillBirthdays(
+      birthdaysCalendar(contacts.dates),
+      ContactsSource(file: file, path: path),
+    );
+    return null;
+  }
+
+  /// Fills the Birthdays calendar with [ics], making it if there is none,
+  /// and shares it. [source] is the file it was read from here; null when
+  /// it came from another device.
+  Future<void> _fillBirthdays(String ics, ContactsSource? source) async {
     final feed = await _parse(ics);
+    if (_disposed) return;
     var subscription = birthdays;
     if (subscription == null) {
       // Another device may have this calendar already: then it has a name,
@@ -649,25 +692,54 @@ class CalendarService extends ChangeNotifier {
       _subscriptions.add(subscription);
     }
     subscription
-      ..contacts = ContactsSource(file: file, path: path)
+      // A desktop that read a file keeps its place, to pick up a newer
+      // export saved over it.
+      ..contacts = source ?? subscription.contacts ?? ContactsSource.elsewhere
       ..events = feed.eventCount
       ..fetched = _clock()
       ..error = null;
     _feeds[subscription.id] = feed;
     _feedChanged(subscription.id);
-    await cache.write(subscription.id, ics);
+    _birthdaysText = ics;
     _save();
     store.setCalendar(
       birthdaysKey,
       name: subscription.name,
       color: subscription.color,
+      feed: ics,
       deleted: false,
     );
     _applyRows();
     _schedule();
     _changed();
     _status.changed();
-    return null;
+    await cache.write(subscription.id, ics);
+  }
+
+  /// Keeps the Birthdays calendar the same on every device: what another
+  /// device read arrives here, and when it was removed there it goes here
+  /// too. One read by a version that kept the dates on its device is shared
+  /// from here.
+  void _followSharedBirthdays() {
+    if (!_ready || _disposed) return;
+    final row = store.calendarRow(birthdaysKey);
+    if (row == null) return;
+    final here = birthdays;
+    final feed = row.feed ?? '';
+    if (row.deleted) {
+      if (here == null) return;
+      _forgetHere(here.id);
+      _changed();
+      unawaited(cache.remove(here.id));
+    } else if (feed.isEmpty) {
+      final text = _birthdaysText;
+      if (here != null && text != null) store.setCalendar(birthdaysKey, feed: text);
+    } else if (feed != _birthdaysText && feed != _arriving) {
+      _arriving = feed;
+      unawaited(_fillBirthdays(feed, null).whenComplete(() {
+        if (_arriving == feed) _arriving = null;
+      }));
+    }
   }
 
   /// Reads the contacts file again if it is still where it was and has
@@ -695,14 +767,15 @@ class CalendarService extends ChangeNotifier {
   /// the calendar is added again or is still shown on another device.
   Future<void> remove(String id) async {
     final subscription = _find(id);
-    _subscriptions.removeWhere((s) => s.id == id);
-    _feeds.remove(id);
-    _feedChanged(id);
-    _save();
-    _schedule();
+    _forgetHere(id);
     if (subscription != null && subscription.key.isNotEmpty) {
-      // Another device still showing it puts its entry back.
-      store.setCalendar(subscription.key, deleted: true);
+      // Another device still showing it puts its entry back; except the
+      // birthdays, which go on every device, their dates with them.
+      store.setCalendar(
+        subscription.key,
+        deleted: true,
+        feed: subscription.contacts != null ? '' : null,
+      );
     }
     _changed();
     await cache.remove(id);
@@ -711,6 +784,16 @@ class CalendarService extends ChangeNotifier {
     } on Object {
       // The keyring is unavailable; the entry is of no use without the list.
     }
+  }
+
+  /// Takes a calendar out of this device's list, with its events.
+  void _forgetHere(String id) {
+    if (_find(id)?.contacts != null) _birthdaysText = null;
+    _subscriptions.removeWhere((s) => s.id == id);
+    _feeds.remove(id);
+    _feedChanged(id);
+    _save();
+    _schedule();
   }
 
   /// Drops a calendar known only from another device from the list.
@@ -942,7 +1025,9 @@ class CalendarService extends ChangeNotifier {
   ) {
     final moved = override?.date;
     final shift = moved == null ? 0 : moved.difference(occurrence.firstDay);
-    final ownTime = occurrence.allDay
+    // An absence is a whole day for the planner, though the calendar gives
+    // it working hours.
+    final ownTime = occurrence.allDay || occurrence.outOfOffice
         ? null
         : occurrence.start!.hour * 60 + occurrence.start!.minute;
     final time = switch (override?.time) {
@@ -995,6 +1080,7 @@ class CalendarService extends ChangeNotifier {
         location: occurrence.location.trim(),
         description: description,
         allDay: occurrence.allDay,
+        outOfOffice: occurrence.outOfOffice,
         start: occurrence.start,
         end: occurrence.end,
         originalDay: occurrence.firstDay,
@@ -1079,7 +1165,7 @@ class CalendarService extends ChangeNotifier {
         hidden++;
         if (!showHidden!) return;
       }
-      if (task.spansDays) {
+      if (task.inAllDayRow) {
         spans.add(task);
       } else {
         (byDay[task.date!] ??= []).add(task);

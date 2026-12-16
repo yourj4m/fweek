@@ -119,10 +119,15 @@ void main() {
   final monday = Day(2026, 11, 9);
   final sunday = monday.addDays(6);
 
-  Task only(CalendarService calendars, Day day) =>
-      calendars.eventsBetween(day, day).on(day).single;
+  // What a day holds: the all-day row, then the day's list.
+  List<Task> on(CalendarService calendars, Day day) {
+    final range = calendars.eventsBetween(day, day);
+    return [...range.spansOn(day), ...range.on(day)];
+  }
+
+  Task only(CalendarService calendars, Day day) => on(calendars, day).single;
   String only0(CalendarService calendars, Day day, String title) =>
-      calendars.eventsBetween(day, day).on(day).firstWhere((t) => t.title == title).id;
+      on(calendars, day).firstWhere((t) => t.title == title).id;
   List<String> titles(Iterable<Task> tasks) => [for (final t in tasks) t.title];
 
   group('an event as the planner shows it', () {
@@ -200,6 +205,46 @@ void main() {
       device.store.updateTask(only(calendars, monday).id, time: () => null);
       expect(only(calendars, monday).time, isNull);
       expect(device.store.eventOverrides.single.time, EventOverride.noTime);
+    });
+
+    test('time out of office is all day, as Zimbra writes an absence with working hours',
+        () async {
+      final device = Device(text: feed([
+        [
+          'UID:away@test',
+          'SUMMARY:Absence',
+          'CATEGORIES:Absence',
+          'X-MICROSOFT-CDO-BUSYSTATUS:OOF',
+          'X-MICROSOFT-CDO-INTENDEDSTATUS:OOF',
+          'DTSTART;TZID="Europe/Paris":20261109T080000',
+          'DTEND;TZID="Europe/Paris":20261111T180000',
+        ],
+        [
+          'UID:away-one@test',
+          'SUMMARY:Day off',
+          'X-MICROSOFT-CDO-INTENDEDSTATUS:OOF',
+          'DTSTART;TZID="Europe/Paris":20261113T080000',
+          'DTEND;TZID="Europe/Paris":20261113T180000',
+        ],
+        meeting(day: '20261113'),
+      ]));
+      final calendars = await device.start();
+      final week = calendars.eventsBetween(monday, sunday);
+      // Both stand in the all-day row without a time; the meeting keeps its.
+      expect([for (final t in week.spans) (t.title, t.date, t.lastDay, t.time)], [
+        ('Absence', monday, monday.addDays(2), null),
+        ('Day off', monday.addDays(4), monday.addDays(4), null),
+      ]);
+      expect([for (final t in week.on(monday.addDays(4))) t.title], ['Team meeting']);
+      expect(week.on(monday.addDays(4)).single.time, isNotNull);
+      // A time can still be given to one, and taken away again.
+      final dayOff = week.spans.last.id;
+      device.store.updateTask(dayOff, time: () => 14 * 60);
+      final timed = calendars.eventsBetween(monday.addDays(4), monday.addDays(4));
+      expect([for (final t in timed.on(monday.addDays(4))) (t.title, t.time)],
+          containsAll([('Day off', 14 * 60)]));
+      device.store.updateTask(dayOff, time: () => null);
+      expect(device.store.eventOverrides.single.time, isNull);
     });
 
     test('reset drops every change', () async {

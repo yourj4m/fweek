@@ -89,7 +89,9 @@ void main() {
       final same = store.addItem(day: today, endDay: today, title: 'One day');
       final before = store.addItem(day: today, endDay: today.addDays(-1), title: 'Before');
       expect((store.task(same)!.endDay, store.task(before)!.endDay), (null, null));
-      expect(titles(store.tasksOn(today)), ['One day', 'Before']);
+      // Events of one day without a time: in the all-day row still.
+      expect(titles(store.spansBetween(today, today)), ['Before', 'One day']);
+      expect(store.spansBetween(today.addDays(1), today.addDays(1)), isEmpty);
     });
 
     test('with times: it starts on the first day and ends on the last, at any time', () {
@@ -128,7 +130,9 @@ void main() {
       // A day before the first is none.
       store.updateTask(id, endDay: () => today.addDays(-3));
       expect(store.task(id)!.endDay, isNull);
-      expect(titles(store.tasksOn(today)), ['Conference']);
+      // One day without a time: the all-day row of that day.
+      expect(titles(store.spansBetween(today, today)), ['Conference']);
+      expect(store.spansBetween(today.addDays(1), today.addDays(4)), isEmpty);
     });
 
     test('moved or copied to a day, it runs as long from there', () {
@@ -304,6 +308,7 @@ void main() {
       first.db.close();
       sqlite3.open(path)
         ..execute('alter table tasks drop column end_date')
+        ..execute('alter table calendars drop column feed')
         ..execute('pragma user_version = 5')
         ..execute(
           'insert into changes(hlc, tbl, row, col, value) values(?, ?, ?, ?, ?)',

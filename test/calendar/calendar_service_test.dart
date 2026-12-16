@@ -80,7 +80,7 @@ void main() {
   }
 
   List<String> titles(CalendarService s, Day day) =>
-      [for (final e in s.eventsBetween(day, day).on(day)) e.title];
+      [for (final e in s.eventsBetween(day, day).allOn(day)) e.title];
 
   setUp(() async {
     server = FakeCalendarServer();
@@ -154,7 +154,7 @@ void main() {
     s.setColor(s.subscriptions.single.id, 'green');
     s.rename(s.subscriptions.single.id, 'Renamed diary');
     // The user annotates and hides the one event there is.
-    final event = s.eventsBetween(friday, friday).on(friday).single;
+    final event = s.eventsBetween(friday, friday).allOn(friday).single;
     store.updateTask(event.id, note: 'Ask about the crown');
     store.setEventHidden(event.id, true);
 

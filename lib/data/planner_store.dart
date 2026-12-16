@@ -367,6 +367,7 @@ class PlannerStore extends ChangeNotifier {
         hidden: row['hidden'] == 1,
         position: row['position'] as String? ?? '',
         ids: row['ids'] as String?,
+        feed: row['feed'] as String?,
         deleted: row['deleted'] == 1,
       );
 
@@ -588,9 +589,9 @@ class PlannerStore extends ChangeNotifier {
     final byDay = <Day, List<Task>>{};
     for (final task in _tasks.values) {
       final date = task.date;
-      // What runs over several days is not a row of one day: see
-      // [spansBetween].
-      if (date == null || task.endDay != null) continue;
+      // What runs over several days, and an event without a time, stand in
+      // the all-day row instead: see [spansBetween].
+      if (date == null || task.inAllDayRow) continue;
       final rule = task.recurrence;
       if (rule == null) {
         if (date >= from && date <= to) (byDay[date] ??= []).add(task);
@@ -607,9 +608,9 @@ class PlannerStore extends ChangeNotifier {
   final Map<(Day, Day), List<Task>> _spanRanges = {};
   int _spansRevision = -1;
 
-  /// The planner's own items that run over several days and touch
-  /// [from]..[to], each once (a repeating one once per occurrence): by
-  /// first day, longer ones first. Shared between callers until the next
+  /// The planner's own items of the all-day row ([Task.inAllDayRow]) that
+  /// touch [from]..[to], each once (a repeating one once per occurrence):
+  /// by first day, longer ones first. Shared between callers until the next
   /// change; do not alter it.
   List<Task> spansBetween(Day from, Day to) {
     if (_spansRevision != _revision) {
@@ -623,8 +624,8 @@ class PlannerStore extends ChangeNotifier {
     final spans = <Task>[];
     final hideDone = setting<bool>(Settings.hideDone);
     for (final task in _tasks.values) {
-      final date = task.date, last = task.endDay;
-      if (date == null || last == null) continue;
+      if (!task.inAllDayRow) continue;
+      final date = task.date!, last = task.lastDay!;
       final rule = task.recurrence;
       if (rule == null) {
         if (date <= to && last >= from && !(hideDone && task.done)) spans.add(task);
@@ -1237,9 +1238,9 @@ class PlannerStore extends ChangeNotifier {
     }
 
     if (source != null) {
-      final ownTime = source.allDay || source.start == null
-          ? null
-          : source.start!.hour * 60 + source.start!.minute;
+      final ownTime = source.timed
+          ? source.start!.hour * 60 + source.start!.minute
+          : null;
       final newEnd = endFor(_overrides[source.key]?.end);
       _writeEvent(source, {
         if (title != null)
@@ -1387,6 +1388,7 @@ class PlannerStore extends ChangeNotifier {
     bool? hidden,
     String? position,
     String? Function()? ids,
+    String? feed,
     bool? deleted,
   }) {
     final known = _calendars[key];
@@ -1396,6 +1398,7 @@ class PlannerStore extends ChangeNotifier {
       if (hidden != null && hidden != (known?.hidden ?? false)) 'hidden': hidden,
       if (position != null && position != known?.position) 'position': position,
       if (ids != null && ids() != known?.ids) 'ids': ids(),
+      if (feed != null && feed != (known?.feed ?? '')) 'feed': feed,
       if (deleted != null && deleted != (known?.deleted ?? false)) 'deleted': deleted,
     };
     // A new entry goes after the others unless it says where.

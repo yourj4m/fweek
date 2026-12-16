@@ -100,7 +100,8 @@ abstract final class IcsImport {
       Set<Day> exdates = const {},
     }) {
       final start = event.start, end = event.end;
-      final time = event.allDay || start == null ? null : _minutes(start);
+      // An absence covers whole days, though it is given working hours.
+      final time = event.allDay || event.outOfOffice || start == null ? null : _minutes(start);
       // Over several days it runs to its last day; an end time is then a
       // time of that day. Within one day an end is kept when it lies after
       // the start.

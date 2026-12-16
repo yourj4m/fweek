@@ -74,6 +74,12 @@ Builds for Windows, Linux and Android, from the same code. What works:
   has a title, as a card keeps what was typed into it. A message says it
   was added, with Undo, or with the way to its day when that is not on
   show.
+- **All day**: an event without a time, of your own or a calendar's (a
+  birthday, a holiday), stands in the row under the day's date as a bar,
+  above the day's list, as an event over several days does. A task without
+  a time stays in the list, to be ticked off. Time out of office (an
+  "Absence" in Zimbra or Outlook, which they give working hours) counts as
+  all day; give it a time in its card to have it in the list.
 - **Events over several days**: an event of your own can end on a later
   day than it starts (the form's "Ends", or in its card: the date, then
   "Ends on another day…"). It lies as a bar across its days, in the band
@@ -190,8 +196,8 @@ Builds for Windows, Linux and Android, from the same code. What works:
   calendar. Export your contacts instead (contacts.google.com → Export, as
   vCard or as Google CSV) and read that file in Settings → Calendars →
   Birthdays, or drop it on the desktop window: the birthdays and other
-  yearly dates of your contacts become a calendar of their own, kept on
-  that device. See [Birthdays](#birthdays).
+  yearly dates of your contacts become a calendar of their own, which
+  syncs to your other devices. See [Birthdays](#birthdays).
 - **Calendar files**: drop an `.ics` file (an invitation, an export) anywhere
   on the desktop window, or pick one in Settings → Calendars on any device,
   and its events are added to the planner as events of your own, which
@@ -449,8 +455,8 @@ Being an event it has nothing to tick; "Turn into a task" in its menu gives
 it the circle, and that too is a change of yours that syncs. It stands above
 the day's tasks, in time order, until you drag it somewhere: then it keeps
 that place among them, between or under tasks, on its day or another. An
-event over several days is a bar in a band under the day headings, across
-its days.
+event without a time, or over several days, is a bar in a band under the
+day headings, across its days.
 The menu (☰ → Calendars) shows or hides a whole calendar with one click,
 and brings hidden events back.
 
@@ -471,7 +477,9 @@ What happens to such changes:
   (SHA-256) of its address and an event by a fingerprint of its identifier,
   so not even those are written out
   (`test/calendar/calendar_service_test.dart` and
-  `event_overrides_test.dart` check all of this).
+  `event_overrides_test.dart` check all of this). The one calendar whose
+  events do sync is the one made of your contacts'
+  [birthdays](#birthdays), which has no address to give each device.
 - Add the address on each device that should show the calendar. A device
   that has not been given it lists the calendar under "On your other
   devices" and shows none of its events; once the address is added, the
@@ -518,14 +526,16 @@ where the birthdays come from, and so does this one.
 - It is a calendar like the subscribed ones: a colour, hidden and shown
   from the menu, renamed, removed, and its single dates can be moved,
   annotated, hidden or turned into tasks.
-- **The file stays on the device.** Nothing of it is uploaded: the dates
-  are kept where the calendars' downloads are kept. As for any calendar,
-  what syncs is the calendar's name, colour and visibility and what you
-  change about single dates, under fingerprints
-  (`test/calendar/contacts_test.dart` checks that no name and no date of
-  birth leaves). So read the file on each device that should show the
-  birthdays; a device that has not lists the calendar under "On your other
-  devices".
+- **The birthdays sync; the rest of the file stays on the device.** The
+  calendar made of the file, each contact's name and dates, goes to your
+  other devices with the planner (Nextcloud or Google Drive, like your
+  tasks) and is in backups, so it is read on one device and shows on all.
+  Nothing else of the file leaves the device: no address, phone number or
+  note, not the file's name or place (`test/calendar/contacts_test.dart`
+  checks both). Removing the calendar removes it on every device. A
+  device with a version of fweek from before December 2026 keeps the
+  dates to itself and lists the calendar under "On your other devices"
+  until it is updated.
 - When your contacts change, export again and read the new file: it fills
   the one calendar anew, and a date keeps what you changed about it. On a
   desktop the place of the file is remembered: save the new export over

@@ -194,7 +194,7 @@ void main() {
       copy.close();
       // Opened again, it is this version's file.
       final again = PlannerDatabase.open(path);
-      expect(again.foundVersion, 6);
+      expect(again.foundVersion, 7);
       again.close();
     });
   });
@@ -284,6 +284,9 @@ void main() {
       // milk was put into a list there and given a deadline.
       logged('01a000000001-0000-bbbbbbbb', 'tasks', 'd1', 'list_pos', 'c');
       logged('01a000000001-0001-bbbbbbbb', 'tasks', 'd1', 'due', '2026-11-20');
+      // And a calendar of birthdays was read there.
+      logged('01a000000001-0002-bbbbbbbb', 'calendars', 'bd', 'name', 'Birthdays');
+      logged('01a000000001-0003-bbbbbbbb', 'calendars', 'bd', 'feed', 'BEGIN:VCALENDAR');
       db.close();
       return path;
     }
@@ -308,6 +311,7 @@ void main() {
       addTearDown(store.db.close);
       final milk = store.task('d1')!;
       expect((milk.listPos, milk.due), ('c', Day(2026, 11, 20)));
+      expect(store.calendarRow('bd')!.feed, 'BEGIN:VCALENDAR');
     });
 
     test('a copy of the file as it was is kept beside it', () {

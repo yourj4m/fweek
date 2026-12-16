@@ -224,9 +224,10 @@ void main() {
       return s;
     }
 
+    // Birthdays are all day: they stand in the all-day row.
     List<String> titles(CalendarService s) => [
-          for (final day in s.eventsBetween(december.$1, december.$2).byDay.entries)
-            for (final event in day.value) '${day.key.iso} ${event.title}',
+          for (final event in s.eventsBetween(december.$1, december.$2).spans)
+            '${event.date!.iso} ${event.title}',
         ]..sort();
 
     setUp(() {
@@ -252,7 +253,7 @@ void main() {
           ('Birthdays', 3, 'contacts.vcf', CalendarService.birthdaysKey));
       expect(titles(s), ["2026-12-09 Grace Hopper's birthday", "2026-12-10 Ada Lovelace's birthday"]);
       // They are events like those of any calendar: all day, not ticked.
-      final event = s.eventsBetween(december.$1, december.$2).on(Day(2026, 12, 10)).single;
+      final event = s.eventsBetween(december.$1, december.$2).allOn(Day(2026, 12, 10)).single;
       expect((event.fromCalendar, event.time, event.checkable), (true, null, false));
       expect(event.note, 'Born 10 December 1990');
 
@@ -283,13 +284,13 @@ void main() {
       expect(s.subscriptions.single.events, 3);
     });
 
-    test('what the user arranges is shared; the contacts and their dates stay on the device',
-        () async {
+    test('the dates are shared with the planner; nothing else of the file is', () async {
       store.addTask(DaySlot(Day(2026, 12, 10)), 'Buy a present');
       final s = service();
+      await s.load();
       await s.setBirthdays(text: googleVcf, file: 'contacts.vcf', path: '/home/me/contacts.vcf');
       s.setColor(s.birthdays!.id, 'green');
-      final event = s.eventsBetween(december.$1, december.$2).on(Day(2026, 12, 10)).single;
+      final event = s.eventsBetween(december.$1, december.$2).allOn(Day(2026, 12, 10)).single;
       store.updateTask(event.id, note: 'Call in the evening');
 
       final account = MemoryStorage();
@@ -303,34 +304,75 @@ void main() {
         Export.text(store),
         jsonEncode([for (final c in db.changesSince(null)) c.toJson()]),
       ].join('\n');
-      expect(outgoing, contains('Buy a present'));
-      expect(outgoing, contains('Call in the evening'));
-      for (final private in ['Lovelace', 'Hopper', 'ada@example.org', '1990', 'contacts.vcf', '/home/me']) {
+      for (final shared in ['Buy a present', 'Call in the evening', 'Ada Lovelace', 'Grace Hopper', '1990']) {
+        expect(outgoing, contains(shared));
+      }
+      for (final private in [
+        'ada@example.org', '+33 6', 'folded onto', 'myContacts', 'contacts.vcf', '/home/me',
+      ]) {
         expect(outgoing, isNot(contains(private)), reason: '"$private" must stay on the device');
       }
       // Nothing is put into the keyring either: there is no address.
       expect(secrets.values, isEmpty);
 
-      // Another device learns that there is such a calendar, how it is
-      // named and coloured, and that it has to read a file of its own.
+      // Another device shows the calendar as it is, named and coloured, with
+      // the note on Ada's birthday, without reading a file of its own.
       final otherDb = PlannerDatabase.inMemory();
       addTearDown(otherDb.close);
       final other = PlannerStore(otherDb, today: () => Day(2026, 11, 23));
-      await SyncEngine(other, account, folder: 'fweek').sync();
-      final there = CalendarService(other, MemorySecretStore(), MemoryCalendarCache());
+      final otherSync = SyncEngine(other, account, folder: 'fweek');
+      await otherSync.sync();
+      final otherCache = MemoryCalendarCache();
+      final there = CalendarService(other, MemorySecretStore(), otherCache);
       addTearDown(there.dispose);
       await there.load();
-      expect(there.subscriptions, isEmpty);
-      expect([for (final row in there.elsewhere) (row.id, row.name, row.color)],
-          [(CalendarService.birthdaysKey, 'Birthdays', 'green')]);
-      // Once it has, the calendar takes the shared colour, and the note on
-      // Ada's birthday is there.
-      await there.setBirthdays(text: googleVcf, file: 'export.vcf');
-      expect(there.birthdays!.color, 'green');
+      await pumpEventQueue();
+      final calendar = there.birthdays!;
+      expect((calendar.name, calendar.color, calendar.events, calendar.contacts!.file),
+          ('Birthdays', 'green', 3, ''));
       expect(there.elsewhere, isEmpty);
       expect(
-          there.eventsBetween(december.$1, december.$2).on(Day(2026, 12, 10)).single.note,
+          there.eventsBetween(december.$1, december.$2).allOn(Day(2026, 12, 10)).single.note,
           'Call in the evening');
+      // Kept there for a start without the network.
+      expect(otherCache.feeds, hasLength(1));
+
+      // A newer file read there arrives here.
+      final more = googleVcf.replaceFirst(
+          'BEGIN:VCARD', 'BEGIN:VCARD\r\nFN:Alan Turing\r\nBDAY:19121223\r\nEND:VCARD\r\nBEGIN:VCARD');
+      await there.setBirthdays(text: more, file: 'export.vcf');
+      await otherSync.sync();
+      await SyncEngine(store, account, folder: 'fweek').sync();
+      await pumpEventQueue();
+      expect(s.birthdays!.events, 4);
+      expect(titles(s), contains("2026-12-23 Alan Turing's birthday"));
+      // This desktop still watches its own file.
+      expect(s.birthdays!.contacts!.path, '/home/me/contacts.vcf');
+
+      // Removed there, gone here too, and the dates leave the shared entry.
+      await there.remove(there.birthdays!.id);
+      await otherSync.sync();
+      await SyncEngine(store, account, folder: 'fweek').sync();
+      await pumpEventQueue();
+      expect(s.birthdays, isNull);
+      expect(titles(s), isEmpty);
+      expect(cache.feeds, isEmpty);
+      expect(s.elsewhere, isEmpty);
+      expect(store.calendarRow(CalendarService.birthdaysKey)!.feed, '');
+    });
+
+    test('dates read by a version that kept them on the device are shared once it is updated',
+        () async {
+      final s = service();
+      await s.setBirthdays(text: googleVcf, file: 'contacts.vcf');
+      // As that version left the planner: the entry without its dates.
+      db.apply(db.stamp('calendars', CalendarService.birthdaysKey, {'feed': null}));
+      final updated = PlannerStore(db, today: () => Day(2026, 11, 23));
+      final again = CalendarService(updated, secrets, cache, clock: () => now);
+      addTearDown(again.dispose);
+      await again.load();
+      expect(updated.calendarRow(CalendarService.birthdaysKey)!.feed, contains('Ada Lovelace'));
+      expect(again.birthdays!.events, 3);
     });
 
     test('with the calendars, the file is read again from where it was, if it changed', () async {

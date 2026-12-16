@@ -297,7 +297,7 @@ class DaySpans extends StatelessWidget {
               onOpen: onOpen,
               startsBefore: span.date! < day,
               endsAfter: span.lastDay! > day,
-              suffix: '${day.difference(span.date!) + 1}/$length',
+              suffix: length == 1 ? null : '${day.difference(span.date!) + 1}/$length',
             );
             final height = rowHeight;
             if (height == null) {

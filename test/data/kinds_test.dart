@@ -72,9 +72,12 @@ void main() {
       store.addTask(DaySlot(friday), 'Open thing');
       store.setDone(done, true);
       store.setSetting(Settings.sortDoneDown, true);
-      expect([for (final t in store.tasksOn(friday)) t.title], ['Seminar', 'Open thing', 'Done thing']);
+      // Without a time, the event stands in the all-day row above the list.
+      expect([for (final t in store.spansBetween(friday, friday)) t.title], ['Seminar']);
+      expect([for (final t in store.tasksOn(friday)) t.title], ['Open thing', 'Done thing']);
       store.setSetting(Settings.hideDone, true);
-      expect([for (final t in store.tasksOn(friday)) t.title], ['Seminar', 'Open thing']);
+      expect([for (final t in store.spansBetween(friday, friday)) t.title], ['Seminar']);
+      expect([for (final t in store.tasksOn(friday)) t.title], ['Open thing']);
     });
 
     test('of a repeating item: every occurrence is one', () {
@@ -83,8 +86,11 @@ void main() {
       store.setRecurrence(id, const Recurrence(frequency: Frequency.weekly));
       final next = store.tasksOn(friday.addDays(7)).single;
       store.setKind(next.id, ItemKind.event);
-      expect(store.tasksOn(friday).single.kind, ItemKind.event);
-      expect(store.tasksOn(friday.addDays(14)).single.kind, ItemKind.event);
+      // Without a time, each stands in the all-day row.
+      expect(store.tasksOn(friday), isEmpty);
+      expect(store.spansBetween(friday, friday).single.kind, ItemKind.event);
+      final later = friday.addDays(14);
+      expect(store.spansBetween(later, later).single.kind, ItemKind.event);
     });
 
     test('is over when its day has passed or, today, its end (an hour after the start without one)',

@@ -109,9 +109,15 @@ class EventOccurrence {
     this.location = '',
     this.description = '',
     this.instance = '',
+    this.outOfOffice = false,
   });
 
   final String uid;
+
+  /// Marked as time out of office (`X-MICROSOFT-CDO-INTENDEDSTATUS:OOF`, as
+  /// Zimbra and Outlook write an absence). Such an event covers whole days
+  /// for the planner, though the calendar gives it working hours.
+  final bool outOfOffice;
 
   /// Which occurrence of a repeating event this is: a key made from the
   /// occurrence's original start, the same on every device whatever its
@@ -1180,6 +1186,7 @@ class _Event {
     required this.days,
     required this.span,
     required this.exactSpan,
+    this.outOfOffice = false,
   });
 
   final String uid;
@@ -1187,6 +1194,7 @@ class _Event {
   final String location;
   final String description;
   final bool allDay;
+  final bool outOfOffice;
 
   /// The zone DTSTART is written in; [_Zone.device] for an all-day event,
   /// whose dates are the same everywhere.
@@ -1333,6 +1341,7 @@ class _Placed {
         location: event.location,
         description: event.description,
         instance: instance,
+        outOfOffice: event.outOfOffice,
       );
 }
 
@@ -1726,6 +1735,7 @@ class _Reader {
     var location = '';
     var description = '';
     var cancelled = false;
+    var outOfOffice = false;
     var sequence = 0;
     _Prop? startProp;
     _Prop? endProp;
@@ -1746,6 +1756,8 @@ class _Reader {
           description = _unescape(prop.value);
         case 'STATUS':
           cancelled = prop.value.trim().toUpperCase() == 'CANCELLED';
+        case 'X-MICROSOFT-CDO-INTENDEDSTATUS' || 'X-MICROSOFT-CDO-BUSYSTATUS':
+          if (prop.value.trim().toUpperCase() == 'OOF') outOfOffice = true;
         case 'SEQUENCE':
           sequence = int.tryParse(prop.value.trim()) ?? 0;
         case 'DTSTART':
@@ -1809,6 +1821,7 @@ class _Reader {
       days: days,
       span: span,
       exactSpan: exactSpan,
+      outOfOffice: outOfOffice,
     );
     return _Draft(
       event: event,

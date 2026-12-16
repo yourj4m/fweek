@@ -105,6 +105,10 @@ const _schema = <String, Map<String, _Kind>>{
     'hidden': _Kind.boolean,
     'position': _Kind.text,
     'ids': _Kind.text,
+    // The events of a calendar made in the planner rather than read from an
+    // address (the birthdays from a contacts file), as iCalendar text, so
+    // that every device shows it.
+    'feed': _Kind.text,
     'deleted': _Kind.boolean,
   },
   'lists': {
@@ -162,7 +166,7 @@ class PlannerDatabase {
   late final String deviceId;
   late final Hlc clock;
 
-  static const _schemaVersion = 6;
+  static const _schemaVersion = 7;
 
   /// Tables and columns each schema version added, for [_replay]. A null
   /// column set means the whole table is new.
@@ -185,6 +189,9 @@ class PlannerDatabase {
     },
     6: {
       'tasks': {'end_date'},
+    },
+    7: {
+      'calendars': {'feed'},
     },
   };
 
@@ -321,6 +328,13 @@ class PlannerDatabase {
       _db.execute('''
         alter table tasks add column end_date text;
         pragma user_version = 6;
+      ''');
+    }
+    if (version < 7) {
+      // The birthdays travel with the planner.
+      _db.execute('''
+        alter table calendars add column feed text;
+        pragma user_version = 7;
       ''');
     }
     return version;

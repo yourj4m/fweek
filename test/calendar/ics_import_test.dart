@@ -34,6 +34,8 @@ void main() {
   setUp(() => store = PlannerStore(PlannerDatabase.inMemory(), today: () => today));
   IcsImportResult take(String text) => IcsImport.run(store, text, toLocal: local);
   List<String> on(Day day) => [for (final t in store.tasksOn(day)) t.title];
+  // An event without a time stands in the all-day row, not the day's list.
+  List<String> allDay(Day day) => [for (final t in store.spansBetween(day, day)) t.title];
 
   test('an event becomes an event of the planner: day, start and end, place, what it says', () {
     final result = take(file([seminar], name: 'Seminars'));
@@ -86,7 +88,8 @@ void main() {
       ['UID:d3', 'SUMMARY:Conference', 'DTSTART;VALUE=DATE:20261123', 'DTEND;VALUE=DATE:20261126'],
     ]));
     expect(result.added, 2);
-    expect(store.tasksOn(Day(2026, 11, 20)).single.time, isNull);
+    expect(store.spansBetween(Day(2026, 11, 20), Day(2026, 11, 20)).single.time, isNull);
+    expect(on(Day(2026, 11, 20)), isEmpty);
     // One item from the 23rd to the 25th: a bar over the days, not a row
     // on each, and not something that repeats.
     final conference = store.allTasks.singleWhere((t) => t.title == 'Conference');
@@ -103,7 +106,8 @@ void main() {
       ['UID:d3', 'SUMMARY:Conference', 'DTSTART;VALUE=DATE:20261123', 'DTEND;VALUE=DATE:20261124'],
     ]));
     expect(store.task(conference.id)!.endDay, isNull);
-    expect(on(Day(2026, 11, 23)), ['Conference']);
+    expect(allDay(Day(2026, 11, 23)), ['Conference']);
+    expect(allDay(Day(2026, 11, 24)), isEmpty);
   });
 
   group('an event that repeats', () {
@@ -165,7 +169,7 @@ void main() {
       ]));
       expect(on(Day(2026, 12, 8)), ['Board']);
       expect(on(Day(2027, 1, 12)), ['Board']);
-      expect(on(Day(2027, 3, 5)), ['Anniversary']);
+      expect(allDay(Day(2027, 3, 5)), ['Anniversary']);
       expect(store.allTasks, hasLength(2));
     });
 

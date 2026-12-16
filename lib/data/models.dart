@@ -96,6 +96,7 @@ class EventSource {
     required this.repeats,
     this.edited = false,
     this.hidden = false,
+    this.outOfOffice = false,
   });
 
   /// Names the event in synced data; see `calendar/identity.dart`.
@@ -112,6 +113,13 @@ class EventSource {
   final String description;
 
   final bool allDay;
+
+  /// Time out of office: shown without a time, as a whole day, unless the
+  /// user gives it one.
+  final bool outOfOffice;
+
+  /// Whether the planner shows the calendar's start time for it.
+  bool get timed => !allDay && !outOfOffice && start != null;
 
   /// Start and end as the calendar has them, in this device's clock; null
   /// for an all-day event.
@@ -226,6 +234,7 @@ class CalendarRow {
     this.hidden = false,
     this.position = '',
     this.ids,
+    this.feed,
     this.deleted = false,
   });
 
@@ -238,6 +247,10 @@ class CalendarRow {
   /// `content` when the calendar's event identifiers are not stable and its
   /// events are named by what they say instead.
   final String? ids;
+
+  /// For a calendar made in the planner (the birthdays), its events as
+  /// iCalendar text; null or empty for one read from an address.
+  final String? feed;
   final bool deleted;
 }
 
@@ -355,6 +368,11 @@ class Task {
     final until = end ?? time! + assumedMinutes;
     return now.hour * 60 + now.minute >= until;
   }
+
+  /// Stands in the all-day row under the day headings, as a bar, rather
+  /// than in the day's list: what runs over several days, and an event
+  /// without a time. A task without a time stays in the list, to be ticked.
+  bool get inAllDayRow => date != null && (spansDays || (happens && time == null));
 
   /// Shown over several days, as a bar across them.
   bool get spansDays {

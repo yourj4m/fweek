@@ -143,7 +143,7 @@ void main() {
     expect([for (final t in store.tasksOn(monday)) t.title],
         containsAll(['From the phone', 'Added later']));
     expect(server.requests, before + 1);
-    expect(calendars.eventsBetween(friday, friday).byDay[friday]!.single.title, 'Dentist, moved');
+    expect(calendars.eventsBetween(friday, friday).allOn(friday).single.title, 'Dentist, moved');
     // The copy was made last: it holds what arrived.
     expect(copies.list().single.file.readAsStringSync(), contains('Added later'));
   });
