@@ -392,8 +392,8 @@ if gcc $(pkg-config --cflags gtk+-3.0) "$root/tools/drag-source.c" \
   swaymsg "[app_id=\"$app_id\"] focus" >/dev/null; sleep 0.3
 
   # A contacts file dropped the same way: its birthday (today's, to be in
-  # sight) is in a calendar of its own, kept beside the planner and not
-  # in it.
+  # sight) is in a calendar of its own, which syncs as the shared entry of
+  # that calendar: never as a task of the planner.
   printf '%s\r\n' 'BEGIN:VCARD' 'VERSION:3.0' 'FN:Smoke Contact' "BDAY:1990$(date +%m%d)" \
     'END:VCARD' > "$XDG_RUNTIME_DIR/contacts.vcf"
   "$XDG_RUNTIME_DIR/drag-source" "$XDG_RUNTIME_DIR/contacts.vcf" >>"$out/drag-source.log" 2>&1 &
@@ -405,11 +405,21 @@ if gcc $(pkg-config --cflags gtk+-3.0) "$root/tools/drag-source.c" \
   release; sleep 1.5
   shot 07t-birthdays
   kill "$source_window" 2>/dev/null
+  birthdays_in() {
+    python3 - "$data/planner.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+shared = db.execute(
+    "select count(*) from calendars where feed like '%Smoke Contact%'").fetchone()[0]
+tasks = db.execute("select count(*) from tasks where title like '%Smoke Contact%'").fetchone()[0]
+print(shared, tasks)
+PY
+  }
   if grep -qs "Smoke Contact's birthday" "$data"/calendars/* \
-      && [ "$(stored 'Smoke Contact')" -eq 0 ]; then
-    pass "a contacts file dropped on the planner becomes the Birthdays calendar, outside the planner's own data"
+      && [ "$(birthdays_in)" = "1 0" ]; then
+    pass "a contacts file dropped on the planner becomes the Birthdays calendar, shared as a calendar, not as tasks"
   else
-    fail "the dropped contacts file: calendar copy $(grep -ls "Smoke Contact" "$data"/calendars/* | wc -l), in the planner $(stored 'Smoke Contact')"
+    fail "the dropped contacts file: calendar copy $(grep -ls "Smoke Contact" "$data"/calendars/* | wc -l), shared entry and tasks $(birthdays_in)"
   fi
   swaymsg "[app_id=\"$app_id\"] focus" >/dev/null; sleep 0.3
 else
