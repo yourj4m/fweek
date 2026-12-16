@@ -841,9 +841,19 @@ class _TaskDialogState extends State<_TaskDialog> {
     final store = context.store;
     final task = store.task(_id);
     if (task == null) {
-      // Deleted elsewhere (or by this dialog): close.
+      // Deleted elsewhere: close. Deleted from here, the card is closing
+      // already, and is no longer the current route: popping again would
+      // close what it was opened from (on a phone, the page under it).
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) Navigator.of(context).maybePop();
+        if (!mounted) return;
+        final route = ModalRoute.of(context);
+        if (route == null) return;
+        if (route.isCurrent) {
+          Navigator.of(context).pop();
+        } else if (route.isActive) {
+          // Something stands above the card, such as its menu.
+          Navigator.of(context).removeRoute(route);
+        }
       });
       return const SizedBox.shrink();
     }

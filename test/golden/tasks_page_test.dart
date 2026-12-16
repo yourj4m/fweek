@@ -589,6 +589,23 @@ void main() {
       expect(find.text('November'), findsOneWidget);
     });
 
+    phoneTest('a task deleted from its card leaves the phone on the tasks', (tester) async {
+      final store = listsStore();
+      await pumpApp(tester, store, size: phone);
+      await tester.tap(find.bySemanticsLabel('Tasks'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Renew the passport'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.bySemanticsLabel('More'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(store.allTasks.where((t) => t.title == 'Renew the passport'), isEmpty);
+      // The card closed, and only the card: the tasks are still there.
+      expect(onTasks, findsOneWidget);
+      expect(find.text('Task deleted'), findsOneWidget);
+    });
+
     phoneTest('the names are tabs, a swipe turns to the next list, a new one is named in a card',
         (tester) async {
       final store = listsStore();
